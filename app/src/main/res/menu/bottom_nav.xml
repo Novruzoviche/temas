@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@+id/nav_orders" android:icon="@drawable/ic_orders" android:title="Sifarişlər" />
+    <item android:id="@+id/nav_products" android:icon="@drawable/ic_products" android:title="Məhsullar" />
+    <item android:id="@+id/nav_reports" android:icon="@drawable/ic_reports" android:title="Hesabatlar" />
+    <item android:id="@+id/nav_messages" android:icon="@drawable/ic_messages" android:title="Mesajlar" />
+</menu>
