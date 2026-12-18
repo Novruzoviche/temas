@@ -8,21 +8,49 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 
 object Notifier {
-    private const val CH_ALERT = "temas_alerts"
+    private const val CH_ALERT_OLD = "temas_alerts"
+    private const val CH_ALERT = "birmarket_alerts_v2"
     private const val CH_SERVICE = "temas_service"
     const val SERVICE_ID = 1
 
+    private fun alertSoundUri(ctx: Context): Uri {
+        val rawId = ctx.resources.getIdentifier("alert_sound", "raw", ctx.packageName)
+        return if (rawId != 0) {
+            Uri.parse("android.resource://${ctx.packageName}/$rawId")
+        } else {
+            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+        }
+    }
+
     fun ensureChannels(ctx: Context) {
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.createNotificationChannel(
-            NotificationChannel(CH_ALERT, "Bildirişlər", NotificationManager.IMPORTANCE_HIGH)
-        )
+        nm.deleteNotificationChannel(CH_ALERT_OLD)
+
+        val audioAttrs = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+
+        val alertChannel = NotificationChannel(
+            CH_ALERT, "Bildirişlər", NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "Sifarişlər və mesajlar üçün səsli bildirişlər"
+            enableLights(true)
+            enableVibration(true)
+            vibrationPattern = longArrayOf(0, 250, 150, 250)
+            setSound(alertSoundUri(ctx), audioAttrs)
+        }
+
+        nm.createNotificationChannel(alertChannel)
         nm.createNotificationChannel(
             NotificationChannel(CH_SERVICE, "Arxa fon izləmə", NotificationManager.IMPORTANCE_LOW)
         )
@@ -38,7 +66,7 @@ object Notifier {
         ensureChannels(ctx)
         return NotificationCompat.Builder(ctx, CH_SERVICE)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Təmas")
+            .setContentTitle("BirMarketApp")
             .setContentText("Sifarişlər və mesajlar izlənilir")
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
@@ -55,11 +83,13 @@ object Notifier {
         ensureChannels(ctx)
         val n = NotificationCompat.Builder(ctx, CH_ALERT)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Bildiriş")
+            .setContentTitle("BirMarketApp")
             .setContentText(text)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setDefaults(Notification.DEFAULT_ALL)
+            .setSound(alertSoundUri(ctx))
+            .setVibrate(longArrayOf(0, 250, 150, 250))
+            .setDefaults(Notification.DEFAULT_LIGHTS)
             .setContentIntent(openIntent(ctx, tab.key))
             .build()
         NotificationManagerCompat.from(ctx).notify(idFor(tab.key), n)

@@ -1,5 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="brand">#5B21B6</color>
-    <color name="brand_dark">#4C1D95</color>
+    <color name="brand">#6D28D9</color>
+    <color name="brand_dark">#5B21B6</color>
+    <color name="brand_soft">#EDE9FE</color>
+
+    <color name="bg_app">#F8FAFC</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="divider">#E2E8F0</color>
+
+    <color name="text_primary">#0F172A</color>
+    <color name="text_secondary">#64748B</color>
+    <color name="nav_inactive">#64748B</color>
 </resources>
