@@ -16,6 +16,7 @@ import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.MimeTypeMap
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -54,18 +55,30 @@ class MainActivity : AppCompatActivity() {
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
             val cb = fileCallback
             fileCallback = null
-            if (cb != null) {
-                var uris: Array<Uri>? = null
-                if (res.resultCode == RESULT_OK) {
-                    val d = res.data
-                    uris = if (d == null || (d.data == null && d.clipData == null)) {
-                        cameraUri?.let { arrayOf(it) }
-                    } else {
-                        WebChromeClient.FileChooserParams.parseResult(res.resultCode, d)
+            if (cb == null) return@registerForActivityResult
+
+            var uris: Array<Uri>? = null
+            if (res.resultCode == RESULT_OK) {
+                val d = res.data
+                val list = mutableListOf<Uri>()
+                if (d != null) {
+                    d.clipData?.let { clip ->
+                        for (i in 0 until clip.itemCount) {
+                            clip.getItemAt(i).uri?.let { list.add(it) }
+                        }
+                    }
+                    if (list.isEmpty()) {
+                        d.data?.let { list.add(it) }
                     }
                 }
-                cb.onReceiveValue(uris)
+                if (list.isEmpty()) {
+                    cameraUri?.let { list.add(it) }
+                }
+                if (list.isNotEmpty()) {
+                    uris = list.toTypedArray()
+                }
             }
+            cb.onReceiveValue(uris)
         }
 
     private val notifPermission =
@@ -214,6 +227,7 @@ class MainActivity : AppCompatActivity() {
         web.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
+            allowContentAccess = true
             allowFileAccess = false
         }
 
@@ -292,41 +306,108 @@ class MainActivity : AppCompatActivity() {
                 fileCallback = callback
                 cameraUri = null
 
+                val mimes = resolveMimeTypes(params.acceptTypes)
+                val allowMultiple = params.mode == FileChooserParams.MODE_OPEN_MULTIPLE
+
+                val getContent = Intent(Intent.ACTION_GET_CONTENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    if (mimes.isEmpty()) {
+                        type = "*/*"
+                    } else if (mimes.size == 1) {
+                        type = mimes[0]
+                    } else {
+                        type = "*/*"
+                        putExtra(Intent.EXTRA_MIME_TYPES, mimes)
+                    }
+                    if (allowMultiple) {
+                        putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                    }
+                }
+
                 val initial = mutableListOf<Intent>()
-                val wantsImage = params.acceptTypes.isEmpty() ||
-                    params.acceptTypes.any { it.isEmpty() || it.startsWith("image") || it == "*/*" }
+                val wantsImage = mimes.isEmpty() || mimes.any { it.startsWith("image/") }
                 if (wantsImage) {
                     try {
-                        val dir = File(cacheDir, "images").apply { mkdirs() }
+                        val dir = File(cacheDir, "images").apply {
+                            mkdirs()
+                            val cutoff = System.currentTimeMillis() - 3_600_000L
+                            listFiles()?.forEach { if (it.lastModified() < cutoff) it.delete() }
+                        }
                         val f = File.createTempFile("IMG_", ".jpg", dir)
                         val uri = FileProvider.getUriForFile(
                             this@MainActivity, "$packageName.fileprovider", f
                         )
-                        cameraUri = uri
-                        initial.add(
-                            Intent(MediaStore.ACTION_IMAGE_CAPTURE)
-                                .putExtra(MediaStore.EXTRA_OUTPUT, uri)
-                        )
+                        val camIntent = Intent(MediaStore.ACTION_IMAGE_CAPTURE)
+                            .putExtra(MediaStore.EXTRA_OUTPUT, uri)
+                        if (camIntent.resolveActivity(packageManager) != null) {
+                            cameraUri = uri
+                            initial.add(camIntent)
+                        }
                     } catch (_: Exception) {
                     }
                 }
 
-                val content = params.createIntent()
                 val chooser = Intent(Intent.ACTION_CHOOSER)
-                    .putExtra(Intent.EXTRA_INTENT, content)
-                    .putExtra(Intent.EXTRA_TITLE, "Şəkil / fayl seç")
-                    .putExtra(Intent.EXTRA_INITIAL_INTENTS, initial.toTypedArray())
+                    .putExtra(Intent.EXTRA_INTENT, getContent)
+                    .putExtra(Intent.EXTRA_TITLE, "Fayl və ya şəkil seç")
+                if (initial.isNotEmpty()) {
+                    chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, initial.toTypedArray())
+                }
 
                 return try {
                     fileLauncher.launch(chooser)
                     true
-                } catch (e: Exception) {
-                    fileCallback = null
-                    callback.onReceiveValue(null)
-                    false
+                } catch (_: Exception) {
+                    try {
+                        val fallback = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "*/*"
+                            if (allowMultiple) putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                        }
+                        fileLauncher.launch(fallback)
+                        true
+                    } catch (_: Exception) {
+                        fileCallback = null
+                        callback.onReceiveValue(null)
+                        Toast.makeText(
+                            this@MainActivity,
+                            "Fayl seçici açılmadı",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        false
+                    }
                 }
             }
         }
+    }
+
+    private fun resolveMimeTypes(acceptTypes: Array<String>?): Array<String> {
+        if (acceptTypes.isNullOrEmpty()) return emptyArray()
+        val result = linkedSetOf<String>()
+        val mimeMap = MimeTypeMap.getSingleton()
+        for (raw in acceptTypes) {
+            for (part in raw.split(",")) {
+                val item = part.trim().lowercase()
+                if (item.isEmpty() || item == "*/*") return emptyArray()
+                if (item.startsWith(".")) {
+                    val ext = item.removePrefix(".")
+                    val mime = mimeMap.getMimeTypeFromExtension(ext) ?: when (ext) {
+                        "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                        "xls" -> "application/vnd.ms-excel"
+                        "csv" -> "text/csv"
+                        "webp" -> "image/webp"
+                        "heic" -> "image/heic"
+                        else -> null
+                    }
+                    if (mime != null) result.add(mime) else return emptyArray()
+                } else if (item.contains("/")) {
+                    result.add(item)
+                } else {
+                    return emptyArray()
+                }
+            }
+        }
+        return result.toTypedArray()
     }
 
     private fun showBackgroundDialog() {
